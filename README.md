@@ -16,14 +16,17 @@
 Durante las fases **Prepare** y **Process** validé los datos de origen en lugar de darlos por buenos.
 Aparecieron dos inconsistencias que el archivo diario preagregado del curso arrastra sin avisar:
 
-| Hallazgo en los datos de origen | Magnitud verificada |
-| :--- | ---: |
-| Minutos clasificados como intensidad **«Ligera»** (valor 1) con un valor **METs de «Moderada» o «Intensa»** (> 35) | **43.419** (rango 1) · **44.036** (rango 2) |
-| Horas presentes en `hourlyCalories_merged.csv` **sin ningún minuto** en el archivo por minuto | **6 horas** = 666 kcal |
-| Archivos agregados que directamente **no existen** para el rango 1 | `dailyCalories`, `dailyIntensities`, `dailySteps`, `sleepDay` |
+| Hallazgo en los datos de origen | Rango 1 | Rango 2 |
+| :--- | ---: | ---: |
+| **Fitbit se contradice a sí mismo:** minutos con intensidad «Ligera» (1) cuyo METs supera el propio corte de Fitbit para «Moderada» | **43.419** | **44.036** |
+| **Fitbit contradice la fisiología:** minutos etiquetados «Ligera» que son moderados según el corte publicado de 3,0 MET | **46.138** | **47.609** |
+| **Total mal etiquetado** frente al umbral científico | **89.557** | **91.645** |
+| Horas en `hourlyCalories_merged.csv` **sin ningún minuto** en el archivo por minuto | — | **6 h** = 666 kcal |
+| Archivos agregados que **no existen** para el rango 1 | `dailyCalories`, `dailyIntensities`, `dailySteps`, `sleepDay` | — |
 
 La consecuencia práctica: cualquier análisis que parta del `dailyActivity.csv` original hereda una
-clasificación de intensidad que el propio dataset desmiente en decenas de miles de minutos.
+clasificación de intensidad equivocada en **más de 90.000 minutos por rango**. Al corregirla,
+el **22,1 % de los días** cambia de categoría en la clasificación de actividad de la OMS.
 
 ## 2. Qué hice
 
@@ -39,15 +42,16 @@ deliberadamente opuestos**, y eso es lo que hace útil la comprobación:
 | Métrica | Diferencia esperada | Original | Generado | Diferencia | ¿Cumple? |
 | :--- | :--- | ---: | ---: | ---: | :---: |
 | **Calorías** (control: no se corrige) | ≈ 0 | 2.152.150 | 2.151.484 | −666 (−0,03 %) | ✅ |
-| **Intensidad** (corregida a propósito) | Grande y positiva | 265.969 | 318.752 | +52.783 (+19,8 %) | ✅ |
+| **Intensidad** (corregida a propósito) | Grande y positiva | 265.969 | 362.002 | +96.033 (+36,1 %) | ✅ |
 
 > [!TIP]
 > **Las 666 calorías no son un error de agregación.** Son exactamente las 6 horas que existen en el
 > archivo por hora pero no tienen ni un minuto en el archivo por minuto (todas del 12/05/2016).
 > **En las 22.093 horas que sí cruzan, la diferencia es 0.**
 >
-> Y el +19,8 % de intensidad **es el resultado correcto**: es la corrección aplicándose. Una diferencia
-> de cero habría significado que la reclasificación no funcionó.
+> Y el +36,1 % de intensidad **es el resultado correcto**: es la corrección aplicándose sobre los
+> 91.645 minutos mal etiquetados. Una diferencia de cero habría significado que la reclasificación
+> no funcionó.
 
 *(Cifras del rango 12/04–12/05/2016, reproducibles en la sección 5.4 del notebook.)*
 
@@ -109,13 +113,67 @@ Al ejecutar el notebook completo se genera `export_data/export_<rango>/`, que ta
 ### Umbrales de intensidad
 
 Los METs se almacenan **multiplicados por 10** en este dataset (el valor de reposo es 10).
+Los cortes salen de Ainsworth et al., *[Compendium of Physical Activities](https://pubmed.ncbi.nlm.nih.gov/21681120/)*
+(2011), los mismos que adoptan el ACSM y las guías de actividad física de la OMS.
 
-| Intensidad | Rango METs | Tipo de actividad |
-| :---: | :--- | :--- |
-| 0 | METs < 15 | Sedentaria / reposo |
-| 1 | 15 ≤ METs < 35 | Ligera |
-| 2 | 35 ≤ METs < 60 | Moderada |
-| 3 | METs ≥ 60 | Intensa |
+| Intensidad | MET real | En el dataset | Tipo de actividad |
+| :---: | :--- | :--- | :--- |
+| 0 | ≤ 1,5 MET | **METs ≤ 15** | Sedentaria / reposo |
+| 1 | 1,6 – 2,9 MET | **16 – 29** | Ligera |
+| 2 | 3,0 – 5,9 MET | **30 – 59** | Moderada |
+| 3 | ≥ 6,0 MET | **≥ 60** | Vigorosa |
+
+> [!IMPORTANT]
+> **Aquí es donde Fitbit se equivoca.** Su columna `Intensity` coincide con la definición fisiológica
+> en el corte sedentaria/ligera —su intensidad 0 llega hasta 15 y la 1 empieza en 16— pero sitúa el
+> corte de «moderada» en **3,6 MET en lugar de 3,0**.
+>
+> Esa única discrepancia deja **46.138 minutos** (rango 1) y **47.609** (rango 2) etiquetados como
+> ligeros cuando fisiológicamente son moderados. Al corregirlo, **el 22,1 % de los días cambia de
+> categoría** en la clasificación de actividad de la OMS.
+
+### Detección de tiempo de uso
+
+Los archivos por minuto cubren los 1440 minutos del día **se llevara o no el dispositivo puesto**
+(el 96,7 % de los días están completos), así que «sedentaria» y «no lo llevaba» son indistinguibles
+sin este paso.
+
+Se aplica la convención de actigrafía de [Troiano et al. (2008)](https://pubmed.ncbi.nlm.nih.gov/18091006/):
+una racha de **≥ 60 minutos consecutivos sin movimiento alguno** (METs = 10) se considera no-uso.
+Los minutos con registro de sueño quedan excluidos de la regla, porque dormir con el reloj puesto
+es uso, no no-uso.
+
+Resultado: **~927 min/día (15,4 h) de uso real** en el rango 2, y el **78,8 %** de los días supera los
+600 minutos de uso que la literatura pide para considerar un día válido.
+
+Las columnas `wear_minutes` y `non_wear_minutes` son **nuevas**; `SedentaryMinutes` no se modifica,
+para no romper nada que ya consuma estos archivos.
+
+---
+
+## 5 bis. Referencias de comportamiento saludable
+
+> [!NOTE]
+> **Este repositorio no clasifica: emite los minutos correctos.** La clasificación de comportamiento
+> vive en la fase *Analyze*, en
+> [Bellabeat-Strategic-Segmentation-Analysis](https://github.com/MauricioVrx/Bellabeat-Strategic-Segmentation-Analysis).
+> Esta tabla documenta los umbrales que consume, para que se vea de dónde sale cada número.
+
+| Indicador | Umbral | Fuente |
+| :--- | :--- | :--- |
+| Actividad moderada-vigorosa | **150–300 min/semana**, contando 1 min vigoroso como 2 moderados | OMS, *[Guidelines on physical activity and sedentary behaviour](https://iris.who.int/items/65310979-92e8-4c98-8092-5a16ca07fc2f)* (2020) |
+| Pasos diarios | Cortes en **2.735 / 4.930 / 7.126 / 10.000** | Paluch et al., *[Daily Steps and All-Cause Mortality](https://www.jacc.org/doi/10.1016/j.jacc.2023.07.029)*, JACC (2023) |
+| Sueño | **≥ 420 min** (7 h) para adultos de 18 a 64 años | National Sleep Foundation |
+| Día válido | **≥ 600 min** de uso registrado | Convención de actigrafía (Troiano et al., 2008) |
+
+> [!WARNING]
+> **Estos son criterios de salud pública poblacional, no consejo médico individual.** Sirven para
+> clasificar comportamiento agregado en un análisis, no para evaluar a una persona concreta.
+>
+> Además, aplicarlos minuto a minuto **sobreestima**: la guía de la OMS se refiere a actividad
+> intencionada y sostenida, no a minutos sueltos. Con los cortes corregidos, 32 de 33 usuarios
+> «cumplirían» el mínimo semanal, cifra poco creíble. Por eso conviene exigir un mínimo de tiempo
+> de uso antes de clasificar un día.
 
 ---
 
@@ -126,7 +184,7 @@ Los METs se almacenan **multiplicados por 10** en este dataset (el valor de repo
 | `fitbit_minute_data_generator.ipynb` | El pipeline ETL completo | ✅ Sí |
 | `environment.yml` · `requirements.txt` | Entorno reproducible | ✅ Sí |
 | `data/` | **Entrada.** Descárgala de Kaggle (ver §4) | ❌ No — `.gitignore` |
-| `export_data/export_<rango>/` | **Salida.** CSV por minuto, hora y día | ❌ No — se genera |
+| `export_data/export_<rango>/` | **Salida.** CSV por minuto, hora y día, incluido `*WearTime` | ❌ No — se genera |
 | └ `dailyActivity.csv` | Fusión diaria final, lista para *Analyze* | ❌ No — se genera |
 
 ---
@@ -142,11 +200,11 @@ Los METs se almacenan **multiplicados por 10** en este dataset (el valor de repo
 | **n = 34 y 33 usuarios** según el rango, muestra de conveniencia de Amazon Mechanical Turk | Sin representatividad poblacional. Ninguna proporción debería leerse con decimales: cada usuario vale unos 3 puntos porcentuales |
 | **El dataset no registra el sexo** de los participantes | No se puede afirmar nada específico sobre las consumidoras, que son el público de Bellabeat |
 | **Datos de marzo a mayo de 2016** | Casi una década. Hábitos, hardware y algoritmos de los sensores han cambiado |
-| **No hay detección de uso del dispositivo** | `SedentaryMinutes` mezcla «sedentaria» con «no llevaba el reloj». El dataset no permite distinguirlo |
 | **Solo 23 de 34 y 24 de 33 usuarios registraron sueño** | Cualquier análisis de sueño va sobre un subconjunto, no sobre la muestra completa |
 | **Estudio observacional, sin grupo de control** | Toda relación encontrada es correlación. No sostiene ninguna afirmación causal |
-| ⚠️ **Del pipeline:** hora y día se redondean a entero por separado | La suma de las 24 horas de un día puede diferir del total diario en ±1 unidad |
-| ⚠️ **Del pipeline:** los días sin registro de sueño se exportan hoy como `0` | «No llevaba el reloj» y «durmió 0 minutos» son indistinguibles en `TotalMinutesAsleep`. Filtra con `SleepsInstances > 0`. Pendiente de cambiar a nulo |
+| **`SedentaryMinutes` sigue mezclando sedentarismo y no-uso** | Se conserva sin cambios por compatibilidad. Para separar ambas cosas usa `wear_minutes`, que es la columna nueva |
+| **La detección de no-uso penaliza a quien no registra sueño** | Los 9 usuarios sin registros de sueño verán su descanso nocturno contado como no-uso, porque no hay nada que lo proteja de la regla de los 60 minutos |
+| **Los umbrales de la OMS aplicados minuto a minuto sobreestiman** | La guía se refiere a actividad sostenida, no a minutos sueltos. Conviene exigir ≥ 600 min de uso antes de clasificar un día |
 
 ---
 

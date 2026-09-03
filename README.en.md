@@ -39,15 +39,15 @@ deliberately opposite**, and that is what makes the check meaningful:
 | Metric | Expected difference | Original | Generated | Difference | Pass? |
 | :--- | :--- | ---: | ---: | ---: | :---: |
 | **Calories** (control: nothing is corrected) | ≈ 0 | 2,152,150 | 2,151,484 | −666 (−0.03%) | ✅ |
-| **Intensity** (corrected on purpose) | Large and positive | 265,969 | 318,752 | +52,783 (+19.8%) | ✅ |
+| **Intensity** (corrected on purpose) | Large and positive | 265,969 | 362,002 | +96,033 (+36.1%) | ✅ |
 
 > [!TIP]
 > **The 666 calories are not an aggregation error.** They are exactly the 6 hours that exist in the
 > hourly file but have no minutes in the minute-level file (all on 2016-05-12).
 > **Across the 22,093 hours that do match, the difference is 0.**
 >
-> And the +19.8% intensity gap **is the correct result**: it is the correction taking effect. A
-> difference of zero would have meant the reclassification never applied.
+> And the +36.1% intensity gap **is the correct result**: the correction landing on the 91,645
+> mislabelled minutes. A difference of zero would have meant the reclassification never applied.
 
 *(Figures for the 2016-04-12 to 2016-05-12 range, reproducible in section 5.4 of the notebook.)*
 
@@ -109,13 +109,64 @@ Running the full notebook generates `export_data/export_<range>/`, which is not 
 ### Intensity thresholds
 
 METs are stored **multiplied by 10** in this dataset (the resting value is 10).
+The cut-points come from Ainsworth et al., *[Compendium of Physical Activities](https://pubmed.ncbi.nlm.nih.gov/21681120/)*
+(2011), the same ones adopted by ACSM and by the WHO physical activity guidelines.
 
-| Intensity | METs range | Activity type |
-| :---: | :--- | :--- |
-| 0 | METs < 15 | Sedentary / rest |
-| 1 | 15 ≤ METs < 35 | Light |
-| 2 | 35 ≤ METs < 60 | Moderate |
-| 3 | METs ≥ 60 | Very active |
+| Intensity | Real MET | In the dataset | Activity type |
+| :---: | :--- | :--- | :--- |
+| 0 | ≤ 1.5 MET | **METs ≤ 15** | Sedentary / rest |
+| 1 | 1.6 – 2.9 MET | **16 – 29** | Light |
+| 2 | 3.0 – 5.9 MET | **30 – 59** | Moderate |
+| 3 | ≥ 6.0 MET | **≥ 60** | Vigorous |
+
+> [!IMPORTANT]
+> **This is where Fitbit gets it wrong.** Its `Intensity` column matches the physiological definition
+> at the sedentary/light boundary — its intensity 0 tops out at 15 and intensity 1 starts at 16 — but
+> it places the "moderate" cut at **3.6 MET instead of 3.0**.
+>
+> That single discrepancy leaves **46,138 minutes** (range 1) and **47,609** (range 2) labelled light
+> when they are physiologically moderate. Correcting it moves **22.1% of days** into a different
+> category in the WHO activity classification.
+
+### Wear-time detection
+
+The minute files cover all 1440 minutes of a day **whether or not the device was worn** (96.7% of days
+are complete), so "sedentary" and "not wearing it" are indistinguishable without this step.
+
+The rule is the actigraphy convention from [Troiano et al. (2008)](https://pubmed.ncbi.nlm.nih.gov/18091006/):
+a run of **60 or more consecutive minutes with no movement at all** (METs = 10) counts as non-wear.
+Minutes covered by a sleep log are exempt, because sleeping with the device on is wear, not non-wear.
+
+Result: **~927 min/day (15.4 h) of actual wear** in range 2, and **78.8%** of days clear the 600-minute
+bar the literature asks for before treating a day as valid.
+
+The `wear_minutes` and `non_wear_minutes` columns are **new**; `SedentaryMinutes` is left untouched so
+nothing already consuming these files breaks.
+
+---
+
+## 5b. Healthy-behaviour reference values
+
+> [!NOTE]
+> **This repository does not classify: it emits the correct minutes.** Behaviour classification lives in
+> the *Analyze* phase, in
+> [Bellabeat-Strategic-Segmentation-Analysis](https://github.com/MauricioVrx/Bellabeat-Strategic-Segmentation-Analysis).
+> This table documents the thresholds it consumes, so every number has a visible source.
+
+| Indicator | Threshold | Source |
+| :--- | :--- | :--- |
+| Moderate-to-vigorous activity | **150–300 min/week**, counting 1 vigorous minute as 2 moderate | WHO, *[Guidelines on physical activity and sedentary behaviour](https://iris.who.int/items/65310979-92e8-4c98-8092-5a16ca07fc2f)* (2020) |
+| Daily steps | Cut-points at **2,735 / 4,930 / 7,126 / 10,000** | Paluch et al., *[Daily Steps and All-Cause Mortality](https://www.jacc.org/doi/10.1016/j.jacc.2023.07.029)*, JACC (2023) |
+| Sleep | **≥ 420 min** (7 h) for adults aged 18–64 | National Sleep Foundation |
+| Valid day | **≥ 600 min** of recorded wear | Actigraphy convention (Troiano et al., 2008) |
+
+> [!WARNING]
+> **These are population-level public health criteria, not individual medical advice.** They classify
+> aggregate behaviour in an analysis; they do not assess any particular person.
+>
+> They also **overestimate** when applied minute by minute: WHO guidance refers to purposeful, sustained
+> activity, not isolated minutes. With the corrected cut-points, 32 of 33 users would "meet" the weekly
+> minimum, which is not credible. Requiring a minimum wear time before classifying a day is the fix.
 
 ---
 
@@ -126,7 +177,7 @@ METs are stored **multiplied by 10** in this dataset (the resting value is 10).
 | `fitbit_minute_data_generator.ipynb` | The complete ETL pipeline | ✅ Yes |
 | `environment.yml` · `requirements.txt` | Reproducible environment | ✅ Yes |
 | `data/` | **Input.** Download it from Kaggle (see §4) | ❌ No — `.gitignore` |
-| `export_data/export_<range>/` | **Output.** Minute, hourly and daily CSVs | ❌ No — generated |
+| `export_data/export_<range>/` | **Output.** Minute, hourly and daily CSVs, `*WearTime` included | ❌ No — generated |
 | └ `dailyActivity.csv` | Final merged daily file, ready for *Analyze* | ❌ No — generated |
 
 ---
@@ -142,11 +193,11 @@ METs are stored **multiplied by 10** in this dataset (the resting value is 10).
 | **n = 34 and 33 users** depending on the range, a convenience sample from Amazon Mechanical Turk | No population representativeness. No proportion should be read with decimals: each user is worth roughly 3 percentage points |
 | **The dataset does not record participants' sex** | Nothing specific can be claimed about women users, who are Bellabeat's target audience |
 | **Data from March to May 2016** | Nearly a decade old. Habits, hardware and sensor algorithms have all changed |
-| **No device wear detection** | `SedentaryMinutes` conflates "sedentary" with "not wearing the watch". The dataset cannot separate them |
 | **Only 23 of 34 and 24 of 33 users logged sleep** | Any sleep analysis covers a subset, not the full sample |
 | **Observational study, no control group** | Every relationship found is a correlation. It supports no causal claim |
-| ⚠️ **Pipeline:** hourly and daily values are rounded to integers independently | The sum of a day's 24 hours may differ from the daily total by ±1 unit |
-| ⚠️ **Pipeline:** days with no sleep record are currently exported as `0` | "Not wearing the watch" and "slept 0 minutes" are indistinguishable in `TotalMinutesAsleep`. Filter with `SleepsInstances > 0`. Pending change to null |
+| **`SedentaryMinutes` still conflates sedentary time with non-wear** | Left unchanged for compatibility. Use the new `wear_minutes` column to separate the two |
+| **Non-wear detection penalises users who never logged sleep** | The 9 users with no sleep records will have their nightly rest counted as non-wear, since nothing exempts it from the 60-minute rule |
+| **WHO thresholds applied minute by minute overestimate** | The guidance refers to sustained activity, not isolated minutes. Require ≥ 600 min of wear before classifying a day |
 
 ---
 
