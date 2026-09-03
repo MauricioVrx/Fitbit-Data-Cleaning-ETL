@@ -1,2 +1,18 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Los archivos de entorno se guardaron una vez en UTF-16 desde PowerShell y git
+# los trataba como binarios: no se veian en GitHub y sus diffs eran inservibles.
+# Declararlos texto explicitamente hace que un UTF-16 vuelva a delatarse en el diff.
+*.txt   text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.md    text eol=lf
+*.py    text eol=lf
+
+# Los notebooks son JSON: texto, pero se dejan sin normalizacion agresiva.
+*.ipynb text eol=lf
+
+# Datos: no deberian versionarse (ver .gitignore). Si alguno entra, que no se
+# normalice ni se intente diferenciar linea a linea.
+*.csv   -text -diff
