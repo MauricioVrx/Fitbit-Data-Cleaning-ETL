@@ -4,7 +4,10 @@ channels:
   - defaults
 dependencies:
   - python=3.11
-  - pandas
-  - numpy
-  - ipykernel
-  - jupyterlab
+  - pandas>=2.0
+  - numpy>=1.24
+  - ipykernel>=6.25
+  - jupyterlab>=4.0
+  # Development extras: the test suite needs no dataset, it runs on synthetic data.
+  - pytest>=8.0
+  - ruff>=0.6

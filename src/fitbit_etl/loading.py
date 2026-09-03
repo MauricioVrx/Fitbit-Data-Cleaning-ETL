@@ -79,7 +79,7 @@ def check_intensity_by_mets(url: str, moderate_cut: int = 35) -> pd.DataFrame:
         dfs_merged[(dfs_merged["METs"] > moderate_cut) & (dfs_merged["Intensity"] == 1)]
     )
     print(
-        f"Minutos con Intensidad 1 y METs mayor a {moderate_cut}: {contradictory:,}"
+        f"Minutes labelled Intensity 1 with METs above {moderate_cut}: {contradictory:,}"
     )
 
     return dfs_merged.groupby(["Intensity"]).agg(

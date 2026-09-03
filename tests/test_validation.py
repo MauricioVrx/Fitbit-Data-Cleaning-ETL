@@ -125,5 +125,5 @@ def test_range_info_summarises_each_user():
     result = user_activity_range_info(df, "Calories")
 
     assert list(result["Id"]) == [1, 2]
-    assert list(result["cantidad_registros"]) == [2, 1]
-    assert list(result["suma_registros"]) == [3.0, 5.0]
+    assert list(result["record_count"]) == [2, 1]
+    assert list(result["value_sum"]) == [3.0, 5.0]

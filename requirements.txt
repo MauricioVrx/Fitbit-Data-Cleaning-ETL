@@ -1,6 +1,12 @@
 # requirements.txt
-# Instalar con:  pip install -r requirements.txt
-pandas
-numpy
-ipykernel
-jupyterlab
+# Install with:  pip install -r requirements.txt
+#
+# Floors, not pins: the code needs pandas 2.x for the nullable Int64 dtype used
+# across the pipeline. CI runs the suite on Python 3.10, 3.11 and 3.12 against
+# the latest releases, so the floors are what is actually guaranteed.
+# The saved notebook output was produced with pandas 2.3.3 / numpy 2.3.5 on
+# Python 3.12.5.
+pandas>=2.0
+numpy>=1.24
+ipykernel>=6.25
+jupyterlab>=4.0

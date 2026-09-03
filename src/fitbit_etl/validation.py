@@ -33,10 +33,10 @@ def user_activity_range_info(
     return (
         user_df.groupby(["Id"])
         .agg(
-            fecha_inicial=(time_name, "min"),
-            fecha_final=(time_name, "max"),
-            cantidad_registros=(time_name, "count"),
-            suma_registros=(sum_col, "sum"),
+            first_record=(time_name, "min"),
+            last_record=(time_name, "max"),
+            record_count=(time_name, "count"),
+            value_sum=(sum_col, "sum"),
         )
         .reset_index()
     )
@@ -66,14 +66,14 @@ def differences_from_original(
         new_df,
         on=["Id", "ActivityHour"],
         how="left",
-        suffixes=("_original", "_generado"),  # never guess which side is which
+        suffixes=("_original", "_generated"),  # never guess which side is which
     )
 
     span = dfs_merged["ActivityHour"]
-    print(f"{span.min()}  -  {span.max()} ( {span.max() - span.min()} )")
-    print(f"Cantidad de registros : {span.count()}\n")
+    print(f"Range            : {span.min()}  -  {span.max()}  ({span.max() - span.min()})")
+    print(f"Records          : {span.count():,}\n")
 
-    print("> Campos vacíos")
+    print("> Empty fields")
     print(dfs_merged[[new_col, org_col]].isnull().sum().to_string())
 
     # The original hourly files store whole numbers. The generated tables keep
@@ -82,11 +82,11 @@ def differences_from_original(
     # up as a difference that is an artefact of the comparison.
     compared = dfs_merged[[new_col, org_col]].round(0)
 
-    print("\n> Suma de valores")
+    print("\n> Sum of values")
     print(compared.sum().astype("int64").to_string())
 
     difference = int(abs(compared[new_col].sum() - compared[org_col].sum()))
-    print(f"\n> Diferencia de valores : {difference}\n")
+    print(f"\n> Difference      : {difference:,}\n")
 
     return dfs_merged
 
@@ -148,4 +148,4 @@ def check_invariants(
         "Daily calories outside the physiologically plausible range."
     )
 
-    print("Invariantes: 6 de 6 correctos.")
+    print("Invariants: 6 of 6 passed.")

@@ -1,7 +1,7 @@
 name: tests
 
-# La suite usa datos sintéticos: no necesita el dataset de Kaggle, así que
-# corre entera en CI en unos segundos.
+# The suite runs on synthetic data: it does not need the Kaggle dataset, so
+# the whole thing runs in CI in a few seconds.
 on:
   push:
     branches: [main, develop]
@@ -19,19 +19,19 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Preparar Python ${{ matrix.python-version }}
+      - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Instalar dependencias
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Linter
+      - name: Lint
         run: ruff check src tests
 
-      - name: Pruebas
+      - name: Test
         run: pytest -v

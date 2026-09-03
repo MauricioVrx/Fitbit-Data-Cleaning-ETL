@@ -4,6 +4,10 @@
 
 🇪🇸 Español · [🇬🇧 English](README.en.md)
 
+[![tests](https://github.com/MauricioVrx/Fitbit-Data-Cleaning-ETL/actions/workflows/tests.yml/badge.svg)](https://github.com/MauricioVrx/Fitbit-Data-Cleaning-ETL/actions/workflows/tests.yml)
+![python](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12-blue)
+[![license: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE.MD)
+
 > [!NOTE]
 > Proyecto académico **sin afiliación** con Bellabeat, Fitbit ni Google. «Bellabeat» y «Fitbit» son
 > marcas de sus respectivos titulares. El caso de negocio es un ejercicio del *Google Data Analytics
@@ -19,20 +23,49 @@ Aparecieron dos inconsistencias que el archivo diario preagregado del curso arra
 | Hallazgo en los datos de origen | Rango 1 | Rango 2 |
 | :--- | ---: | ---: |
 | **Fitbit se contradice a sí mismo:** minutos con intensidad «Ligera» (1) cuyo METs supera el propio corte de Fitbit para «Moderada» | **43.419** | **44.036** |
-| **Fitbit contradice la fisiología:** minutos etiquetados «Ligera» que son moderados según el corte publicado de 3,0 MET | **46.138** | **47.609** |
+| **Fitbit contradice la fisiología:** minutos *adicionales* etiquetados «Ligera» con METs entre 30 y 35, moderados según el corte publicado de 3,0 MET | **46.138** | **47.609** |
 | **Total mal etiquetado** frente al umbral científico | **89.557** | **91.645** |
 | Horas en `hourlyCalories_merged.csv` **sin ningún minuto** en el archivo por minuto | — | **6 h** = 666 kcal |
 | Archivos agregados que **no existen** para el rango 1 | `dailyCalories`, `dailyIntensities`, `dailySteps`, `sleepDay` | — |
 
 La consecuencia práctica: cualquier análisis que parta del `dailyActivity.csv` original hereda una
-clasificación de intensidad equivocada en **más de 90.000 minutos por rango**. Al corregirla,
-el **22,1 % de los días** cambia de categoría en la clasificación de actividad de la OMS.
+clasificación de intensidad equivocada en **más de 90.000 minutos por rango**. Medido sobre el rango 2,
+el **44,8 % de los días** (418 de 934) queda en otra categoría de la clasificación de actividad de la
+OMS al reconstruirlos desde el minuto; la media diaria de minutos moderado-vigorosos ponderados pasa
+de **56,2 a 159,0**.
 
 ## 2. Qué hice
 
 En vez de analizar sobre los archivos preagregados, **reconstruí las agregaciones por hora y por día
 desde el nivel minuto**, que es el único nivel donde el dato es de origen. Sobre esa base, la intensidad
 se reclasifica a partir de los METs con umbrales explícitos, no heredados del fabricante.
+
+## 2 bis. Qué produce
+
+`dailyActivity.csv` — 934 filas, 15 columnas. Las cuatro primeras filas reales del rango
+12/04–12/05/2016, sin retocar:
+
+| Id | ActivityDay | Calories | SedentaryMinutes | LightActiveMinutes | ModeratelyActiveMinutes | VeryActiveMinutes | Steps | TotalMinutesAsleep | wear_minutes | non_wear_minutes |
+| ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1503960366 | 2016-04-12 | 1985,2 | 1074 | 185 | 133 | 48 | 13.158 | 327 | 1364 | 76 |
+| 1503960366 | 2016-04-13 | 1797,9 | 1183 | 109 | 104 | 44 | 10.735 | 384 | 1315 | 125 |
+| 1503960366 | 2016-04-14 | 1776,6 | 1218 | 99 | 70 | 53 | 10.460 | **(vacío)** | 998 | 442 |
+| 1503960366 | 2016-04-15 | 1745,2 | 1168 | 131 | 107 | 34 | 9.685 | 412 | 1198 | 242 |
+
+Tres cosas se ven directamente en esa tabla:
+
+* **El 14/04 no tiene sueño registrado, y sale vacío — no como «durmió 0 minutos».** Rellenar con cero
+  afectaba al 52,8 % de las filas y hundía la media de sueño de 389,2 a 183,8 min.
+* **`wear_minutes` distingue «sedentario» de «sin reloj».** Ese mismo 14/04 tiene 442 minutos de no-uso,
+  y `SedentaryMinutes` los sigue contando: siete horas de reloj quieto que ninguna columna de
+  intensidad puede distinguir de estar sentado.
+* **Las calorías conservan decimales a propósito**, para que la suma de las 24 horas cuadre exactamente
+  con el total del día. Aquí se muestran con un decimal solo por legibilidad.
+
+Se exportan **17 archivos por rango**: los tres niveles (minuto, hora, día) de intensidad, calorías,
+pasos, sueño y tiempo de uso, los METs a nivel minuto, y `dailyActivity.csv`.
+
+---
 
 ## 3. Cómo lo validé
 
@@ -129,8 +162,11 @@ Los cortes salen de Ainsworth et al., *[Compendium of Physical Activities](https
 > corte de «moderada» en **3,6 MET en lugar de 3,0**.
 >
 > Esa única discrepancia deja **46.138 minutos** (rango 1) y **47.609** (rango 2) etiquetados como
-> ligeros cuando fisiológicamente son moderados. Al corregirlo, **el 22,1 % de los días cambia de
-> categoría** en la clasificación de actividad de la OMS.
+> ligeros cuando fisiológicamente son moderados. Aislando solo este cambio de umbral —es decir,
+> comparando este pipeline con el corte 3,6 MET frente al mismo pipeline con 3,0— **el 22,1 % de los
+> días (206 de 934) cambia de categoría** OMS y la media diaria sube de **108,2 a 159,0** minutos.
+> El 44,8 % de la sección 1 es mayor porque ahí la referencia es el archivo preagregado de Fitbit,
+> que además arrastra las otras inconsistencias.
 
 ### Detección de tiempo de uso
 
@@ -182,7 +218,7 @@ para no romper nada que ya consuma estos archivos.
 | Ruta | Descripción | ¿En el repo? |
 | :--- | :--- | :---: |
 | `src/fitbit_etl/` | **El motor.** Paquete con toda la lógica del pipeline | ✅ Sí |
-| `tests/` | 33 pruebas con datos sintéticos, sin dependencia de Kaggle | ✅ Sí |
+| `tests/` | 40 pruebas con datos sintéticos, sin dependencia de Kaggle | ✅ Sí |
 | `fitbit_minute_data_generator.ipynb` | **La narrativa.** Importa el paquete, valida y exporta | ✅ Sí |
 | `environment.yml` · `requirements.txt` · `requirements-dev.txt` | Entorno reproducible | ✅ Sí |
 | `.github/workflows/tests.yml` | CI: linter y pruebas en Python 3.10, 3.11 y 3.12 | ✅ Sí |
@@ -208,7 +244,7 @@ narrativa y la validación.
 
 ```bash
 pip install -r requirements.txt -r requirements-dev.txt
-pytest          # 33 pruebas, menos de un segundo
+pytest          # 40 pruebas, menos de dos segundos
 ruff check src tests
 ```
 
@@ -261,10 +297,13 @@ Las métricas que este pipeline deja disponibles para la fase *Analyze*:
 
 | Componente | Herramienta | Por qué |
 | :--- | :--- | :--- |
-| Lenguaje | Python 3.11 | Manipulación de datos y automatización |
-| Datos | pandas | `groupby.agg`, fusiones e índices temporales |
-| Cálculo | NumPy | `np.select` y `np.where` vectorizados sobre ~1,3 M de filas |
+| Lenguaje | Python 3.10 – 3.12 | Las tres versiones se prueban en CI |
+| Datos | pandas ≥ 2.0 | `groupby.agg`, fusiones, índices temporales y el dtype `Int64` nulable |
+| Cálculo | NumPy ≥ 1.24 | `np.select` y `np.where` vectorizados sobre ~1,3 M de filas |
 | Archivos | `os` | Creación dinámica de los directorios de salida |
+| Pruebas | pytest | 40 casos sobre datos sintéticos, varios de regresión |
+| Linter | ruff | `E, F, W, I, UP, B, A, C4` sobre `src/` y `tests/` |
+| CI | GitHub Actions | Linter y pruebas en cada *push* a `main` y `develop` |
 
 ---
 
@@ -276,4 +315,7 @@ Las métricas que este pipeline deja disponibles para la fase *Analyze*:
 [Kaggle](https://www.kaggle.com/mvr513)
 
 Código bajo licencia **MIT**, ver [LICENSE.MD](LICENSE.MD).
-Los datos originales son **CC0 1.0** (Möbius) y **no se redistribuyen** en este repositorio.
+Los datos originales son **CC0 1.0** (Möbius) y **no se redistribuyen**: `data/` y `export_data/`
+están en `.gitignore`. Nota de transparencia: un commit temprano del historial sí versionó un CSV
+derivado a nivel minuto, antes de que `export_data/` se añadiera al `.gitignore`. Sigue en el
+historial de git; siendo CC0, se decidió no reescribir la historia por 3,6 MB comprimidos.
