@@ -10,3 +10,6 @@ export_data/
 
 
 req_info/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/

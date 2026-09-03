@@ -16,14 +16,17 @@
 During the **Prepare** and **Process** phases I validated the source data instead of taking it at face
 value. Two inconsistencies showed up that the pre-aggregated daily file silently carries over:
 
-| Finding in the source data | Verified magnitude |
-| :--- | ---: |
-| Minutes labelled **"Lightly Active"** (value 1) whose **METs value means "Moderate" or "Very Active"** (> 35) | **43,419** (range 1) · **44,036** (range 2) |
-| Hours present in `hourlyCalories_merged.csv` with **no minutes at all** in the minute-level file | **6 hours** = 666 kcal |
-| Aggregated files that simply **do not exist** for range 1 | `dailyCalories`, `dailyIntensities`, `dailySteps`, `sleepDay` |
+| Finding in the source data | Range 1 | Range 2 |
+| :--- | ---: | ---: |
+| **Fitbit contradicts itself:** minutes labelled "Lightly Active" (1) whose METs exceeds Fitbit's *own* moderate cut | **43,419** | **44,036** |
+| **Fitbit contradicts physiology:** minutes labelled "light" that are moderate under the published 3.0 MET cut | **46,138** | **47,609** |
+| **Total mislabelled** against the scientific threshold | **89,557** | **91,645** |
+| Hours in `hourlyCalories_merged.csv` with **no minutes at all** in the minute-level file | — | **6 h** = 666 kcal |
+| Aggregated files that **do not exist** for range 1 | `dailyCalories`, `dailyIntensities`, `dailySteps`, `sleepDay` | — |
 
 The practical consequence: any analysis starting from the original `dailyActivity.csv` inherits an
-intensity classification that the dataset itself contradicts across tens of thousands of minutes.
+intensity classification that is wrong for **more than 90,000 minutes per range**. Correcting it moves
+**22.1% of days** into a different category in the WHO activity classification.
 
 ## 2. What I did
 
@@ -49,7 +52,7 @@ deliberately opposite**, and that is what makes the check meaningful:
 > And the +36.1% intensity gap **is the correct result**: the correction landing on the 91,645
 > mislabelled minutes. A difference of zero would have meant the reclassification never applied.
 
-*(Figures for the 2016-04-12 to 2016-05-12 range, reproducible in section 5.4 of the notebook.)*
+*(Figures for the 2016-04-12 to 2016-05-12 range, reproducible in section 4.4 of the notebook.)*
 
 ---
 
@@ -103,7 +106,7 @@ Running the full notebook generates `export_data/export_<range>/`, which is not 
 | :--- | :--- |
 | **Extract** | The five minute-level files are read as the single source of truth and timestamps are normalised. |
 | **Transform · correction** | `np.select` reclassifies each minute's intensity from its METs value. |
-| **Transform · aggregation** | `transform_from_minutes` takes the aggregation function as a parameter and produces hourly and daily tables through one shared path, reused by all five data families. |
+| **Transform · aggregation** | `transform_from_minutes` takes the aggregation function as a parameter and produces hourly and daily tables through one shared path, reused by all six data families. |
 | **Load** | Minute, hourly and daily CSVs are exported, plus `dailyActivity.csv`, the merged daily file ready for the *Analyze* phase. |
 
 ### Intensity thresholds
@@ -174,11 +177,41 @@ nothing already consuming these files breaks.
 
 | Path | Description | In the repo? |
 | :--- | :--- | :---: |
-| `fitbit_minute_data_generator.ipynb` | The complete ETL pipeline | ✅ Yes |
-| `environment.yml` · `requirements.txt` | Reproducible environment | ✅ Yes |
+| `src/fitbit_etl/` | **The engine.** Package holding all the pipeline logic | ✅ Yes |
+| `tests/` | 33 tests on synthetic data, no Kaggle dependency | ✅ Yes |
+| `fitbit_minute_data_generator.ipynb` | **The narrative.** Imports the package, validates and exports | ✅ Yes |
+| `environment.yml` · `requirements.txt` · `requirements-dev.txt` | Reproducible environment | ✅ Yes |
+| `.github/workflows/tests.yml` | CI: linter and tests on Python 3.10, 3.11 and 3.12 | ✅ Yes |
 | `data/` | **Input.** Download it from Kaggle (see §4) | ❌ No — `.gitignore` |
 | `export_data/export_<range>/` | **Output.** Minute, hourly and daily CSVs, `*WearTime` included | ❌ No — generated |
 | └ `dailyActivity.csv` | Final merged daily file, ready for *Analyze* | ❌ No — generated |
+
+### The package
+
+The logic does not live in the notebook but in an importable, tested package. The notebook is the
+narrative and the validation.
+
+| Module | Responsibility |
+| :--- | :--- |
+| `config.py` | Constants **with their source cited**: METs cut-points, wear-time rules, paths |
+| `loading.py` | Reading the raw CSVs and normalising timestamps |
+| `transform.py` | Intensity reclassification, non-wear detection, hourly and daily aggregation |
+| `pipeline.py` | The shortcuts: one complete step per data family |
+| `validation.py` | Comparison against the originals, and invariants that **stop** the pipeline |
+| `export.py` | Writing the CSVs and the final daily merge |
+
+### Tests
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest          # 33 tests, under a second
+ruff check src tests
+```
+
+No test needs the Kaggle dataset: they all build their own data. Several are **regression tests**
+that pin a real bug found in this pipeline so it cannot come back silently: the sleepless day stored
+as zero, the rounding that made hours and days disagree, the orphan minute that blew up 200 lines
+later with an unreadable error.
 
 ---
 

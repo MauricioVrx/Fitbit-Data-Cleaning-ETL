@@ -53,7 +53,7 @@ deliberadamente opuestos**, y eso es lo que hace útil la comprobación:
 > 91.645 minutos mal etiquetados. Una diferencia de cero habría significado que la reclasificación
 > no funcionó.
 
-*(Cifras del rango 12/04–12/05/2016, reproducibles en la sección 5.4 del notebook.)*
+*(Cifras del rango 12/04–12/05/2016, reproducibles en la sección 4.4 del notebook.)*
 
 ---
 
@@ -107,7 +107,7 @@ Al ejecutar el notebook completo se genera `export_data/export_<rango>/`, que ta
 | :--- | :--- |
 | **Extract** | Se leen los cinco archivos por minuto como única fuente de verdad y se normaliza la marca de tiempo. |
 | **Transform · corrección** | `np.select` reclasifica la intensidad de cada minuto según su valor METs. |
-| **Transform · agregación** | `transform_from_minutes` recibe la función de agregación como parámetro y genera hora y día por un único camino, reutilizado por las cinco familias de datos. |
+| **Transform · agregación** | `transform_from_minutes` recibe la función de agregación como parámetro y genera hora y día por un único camino, reutilizado por las seis familias de datos. |
 | **Load** | Se exportan los CSV por minuto, hora y día, más `dailyActivity.csv`, la fusión diaria lista para la fase *Analyze*. |
 
 ### Umbrales de intensidad
@@ -181,11 +181,41 @@ para no romper nada que ya consuma estos archivos.
 
 | Ruta | Descripción | ¿En el repo? |
 | :--- | :--- | :---: |
-| `fitbit_minute_data_generator.ipynb` | El pipeline ETL completo | ✅ Sí |
-| `environment.yml` · `requirements.txt` | Entorno reproducible | ✅ Sí |
+| `src/fitbit_etl/` | **El motor.** Paquete con toda la lógica del pipeline | ✅ Sí |
+| `tests/` | 33 pruebas con datos sintéticos, sin dependencia de Kaggle | ✅ Sí |
+| `fitbit_minute_data_generator.ipynb` | **La narrativa.** Importa el paquete, valida y exporta | ✅ Sí |
+| `environment.yml` · `requirements.txt` · `requirements-dev.txt` | Entorno reproducible | ✅ Sí |
+| `.github/workflows/tests.yml` | CI: linter y pruebas en Python 3.10, 3.11 y 3.12 | ✅ Sí |
 | `data/` | **Entrada.** Descárgala de Kaggle (ver §4) | ❌ No — `.gitignore` |
 | `export_data/export_<rango>/` | **Salida.** CSV por minuto, hora y día, incluido `*WearTime` | ❌ No — se genera |
 | └ `dailyActivity.csv` | Fusión diaria final, lista para *Analyze* | ❌ No — se genera |
+
+### El paquete
+
+La lógica no vive en el notebook, sino en un paquete importable y probado. El notebook es la
+narrativa y la validación.
+
+| Módulo | Responsabilidad |
+| :--- | :--- |
+| `config.py` | Constantes **con su fuente citada**: umbrales de METs, reglas de tiempo de uso, rutas |
+| `loading.py` | Lectura de los CSV originales y normalización de fechas |
+| `transform.py` | Reclasificación de intensidad, detección de no-uso y agregación a hora y día |
+| `pipeline.py` | Los *shortcuts*: un paso completo por familia de datos |
+| `validation.py` | Comparación contra los originales e invariantes que **detienen** el pipeline |
+| `export.py` | Escritura de los CSV y fusión diaria final |
+
+### Pruebas
+
+```bash
+pip install -r requirements.txt -r requirements-dev.txt
+pytest          # 33 pruebas, menos de un segundo
+ruff check src tests
+```
+
+Ninguna prueba necesita el dataset de Kaggle: todas construyen sus propios datos. Varias son
+**pruebas de regresión** que fijan un fallo real encontrado en este pipeline, para que no vuelva
+en silencio: el día sin sueño que se guardaba como cero, el redondeo que descuadraba hora y día,
+el minuto huérfano que reventaba 200 líneas más abajo con un error incomprensible.
 
 ---
 
